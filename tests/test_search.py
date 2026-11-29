@@ -254,7 +254,7 @@ def test_capabilities_require_actual_readiness_checks(api,monkeypatch):
 def test_ai_capability_does_not_trust_key_presence(monkeypatch):
     """Verify ai capability does not trust key presence."""
     from virasatguide_ai_agent.providers import GenerationError
-    monkeypatch.setenv('GEMINI_API_KEY','not-a-real-key')
+    monkeypatch.setenv('VULTR_INFERENCE_API_KEY','not-a-real-key')
     monkeypatch.setattr(capabilities,'_ai_probe',{'config':None,'checked':0.0,'ready':False})
     probe=AsyncMock(side_effect=GenerationError('unavailable'))
     monkeypatch.setattr(capabilities,'generate',probe)

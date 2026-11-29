@@ -559,7 +559,7 @@
           "Audio"
         ],
         "summary": "Create Monument Audio",
-        "description": "Synthesize a cached monument story with Fish Audio and return validated MP3 bytes.",
+        "description": "Synthesize a cached monument story with Vultr and return validated MP3 bytes.",
         "operationId": "create_monument_audio_api_v1_monuments__monument_id__audio_post",
         "security": [
           {
@@ -597,13 +597,13 @@
             "description": "Monument or saved story not found. Generate the story first."
           },
           "502": {
-            "description": "Fish Audio rejected the request or returned invalid audio."
+            "description": "Vultr rejected the request or returned invalid audio."
           },
           "503": {
-            "description": "Database or Fish Audio configuration is unavailable."
+            "description": "Database or Vultr configuration is unavailable."
           },
           "504": {
-            "description": "Fish Audio timed out."
+            "description": "Vultr timed out."
           },
           "422": {
             "description": "Validation Error",

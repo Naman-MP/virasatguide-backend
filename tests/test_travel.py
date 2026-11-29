@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
-import httpx
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -17,7 +16,6 @@ from pymongo.errors import PyMongoError
 from pypdf import PdfReader
 
 from virasatguide_ai_agent import StoryResult
-from virasatguide_ai_agent import providers
 from virasatguide_backend.data.database import get_database, get_users_collection
 from virasatguide_backend.main import app
 from virasatguide_backend.routes.auth import get_current_user
@@ -208,23 +206,6 @@ def test_storage_failure_has_clear_response(api, monkeypatch):
     assert client.get(f"/api/v1/travel/plans/{uuid4()}").status_code == 503
 
 
-@pytest.mark.parametrize("mode,code", [("invalid", 502), ("missing", 503), ("timeout", 504), ("offline", 503)])
-def test_ollama_error_mapping(monkeypatch, mode, code):
-    """Verify Ollama error mapping."""
-    monkeypatch.setenv("OLLAMA_MODEL", "test-model")
-    original = httpx.AsyncClient
-    def handle(request):
-        """Act as the upstream transport for the response or error under test."""
-        if mode == "timeout": raise httpx.ReadTimeout("slow")
-        if mode == "offline": raise httpx.ConnectError("offline")
-        return httpx.Response(404 if mode == "missing" else 200, json={"message": {"content": "{}"}})
-    transport = httpx.MockTransport(handle)
-    monkeypatch.setattr(providers.httpx, "AsyncClient", lambda **kw: original(transport=transport, **kw))
-    with pytest.raises(HTTPException) as error:
-        asyncio.run(llm.generate_json(AnswerDraft, "Answer", {}))
-    assert error.value.status_code == code
-
-
 def test_pdf_handles_long_content_and_markup():
     """Verify PDF handles long content and markup."""
     data = draft(7)
@@ -294,23 +275,6 @@ def test_literal_escapes_and_html_are_plain_text():
         QuestionInput(question=r"\n\t")
 
 
-def test_ollama_accepts_validated_json(monkeypatch):
-    """Verify Ollama accepts validated JSON."""
-    monkeypatch.setenv("OLLAMA_THINK", "false")
-    monkeypatch.setenv("OLLAMA_MODEL", "test-model")
-    original = httpx.AsyncClient
-    def handle(request):
-        """Act as the upstream transport for the response or error under test."""
-        import json
-        payload = json.loads(request.content)
-        assert payload["format"]["properties"]["answer"]["type"] == "string"
-        assert payload["stream"] is False
-        assert payload["think"] is False
-        return httpx.Response(200, json={"message": {"content": '{"answer":"Known fact", "evidence_ids":["reference-1"], "supported":true}'}})
-    monkeypatch.setattr(providers.httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(handle), **kw))
-    assert asyncio.run(llm.generate_json(AnswerDraft, "Answer", {})).answer == "Known fact"
-
-
 def test_plan_rejects_invented_venue_and_repairs_once(api, monkeypatch):
     """Verify plan rejects invented venue and repairs once."""
     client, _ = api
@@ -325,53 +289,40 @@ def test_plan_rejects_invented_venue_and_repairs_once(api, monkeypatch):
     assert generate.call_args.args[2]["previous_draft"]["days"][0]["stops"][0]["place_name"] == "Invented Palace Restaurant"
 
 
-@pytest.mark.parametrize("fallback", [False, True])
-def test_plan_endpoint_uses_shared_primary_and_fallback_provider(api, monkeypatch, fallback):
-    """Verify plan endpoint uses shared primary and fallback provider."""
+@pytest.mark.parametrize("workflow", ["plan", "question"])
+def test_vultr_workflows_use_structured_output_and_saved_evidence(api, monkeypatch, workflow):
+    """Verify Vultr receives the correct schema and evidence for both travel flows."""
     import json
+    from test_providers import mock_vultr, chat_response
+
     client, _ = api
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(planner, "generate_json", llm.generate_json)
-    original = httpx.AsyncClient
-    seen = []
-    def handle(request):
-        """Act as the upstream transport for the response or error under test."""
-        seen.append(request.url.host)
-        if request.url.host == "generativelanguage.googleapis.com":
-            body = json.loads(request.content)
-            assert body["generationConfig"]["responseJsonSchema"] == PlanDraft.model_json_schema()
-            if fallback: return httpx.Response(429)
-            return httpx.Response(200, json={"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": draft().model_dump_json()}]}}]})
-        return httpx.Response(200, json={"message": {"content": draft().model_dump_json()}})
-    monkeypatch.setattr(providers.httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(handle), **kw))
-    response = client.post("/api/v1/travel/plans", json={"destination": "Agra", "budget": 1000})
-    assert response.status_code == 201, response.text
-    assert response.json()["estimated_total"] == 700
-    assert response.json()["budget_status"] == "within_budget"
-    plan_id = response.json()["plan_id"]
-    assert client.get(f"/api/v1/travel/plans/{plan_id}/pdf").headers["content-type"] == "application/pdf"
-    assert seen == ["generativelanguage.googleapis.com"] + (["127.0.0.1"] if fallback else [])
-
-
-def test_question_endpoint_uses_gemini_with_retrieved_evidence(api, monkeypatch):
-    """Verify question endpoint uses Gemini with retrieved evidence."""
-    import json
-    client, _ = api
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(retrieval, "generate_json", llm.generate_json)
-    original = httpx.AsyncClient
+
     def handle(request):
-        """Act as the upstream transport for the response or error under test."""
-        context = json.loads(json.loads(request.content)["contents"][0]["parts"][0]["text"])
-        assert "Shah Jahan" in str(context)
-        result = {"answer": "Shah Jahan commissioned it.", "evidence_ids": ["reference-1"], "supported": True}
-        return httpx.Response(200, json={"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": json.dumps(result)}]}}]})
-    monkeypatch.setattr(providers.httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(handle), **kw))
-    session_id = client.post("/api/v1/travel/tour-sessions", json={"monument_id": 1}).json()["session_id"]
-    response = client.post(f"/api/v1/travel/tour-sessions/{session_id}/questions", json={"question": "Who commissioned it?"})
-    assert response.status_code == 200, response.text
-    assert response.json()["supported"] is True
-    assert response.json()["evidence"][0]["id"] == "reference-1"
+        """Check the expected schema and return a valid model response."""
+        body = json.loads(request.content)
+        expected = PlanDraft if workflow == "plan" else AnswerDraft
+        assert body["response_format"]["json_schema"]["schema"] == expected.model_json_schema()
+        assert "Shah Jahan" in body["messages"][1]["content"]
+        result = draft().model_dump() if workflow == "plan" else {
+            "answer": "Shah Jahan commissioned it.", "supported": True, "evidence_ids": ["reference-1"],
+        }
+        return chat_response(json.dumps(result))
+
+    mock_vultr(monkeypatch, handle)
+    if workflow == "plan":
+        response = client.post("/api/v1/travel/plans", json={"destination": "Agra", "budget": 1000})
+        assert response.status_code == 201, response.text
+        assert response.json()["estimated_total"] == 700
+        assert response.json()["budget_status"] == "within_budget"
+        plan_id = response.json()["plan_id"]
+        assert client.get(f"/api/v1/travel/plans/{plan_id}/pdf").headers["content-type"] == "application/pdf"
+    else:
+        sid = client.post("/api/v1/travel/tour-sessions", json={"monument_id": 1}).json()["session_id"]
+        response = client.post(f"/api/v1/travel/tour-sessions/{sid}/questions", json={"question": "Who commissioned it?"})
+        assert response.status_code == 200, response.text
+        assert response.json()["evidence"][0]["id"] == "reference-1"
 
 
 @pytest.mark.parametrize("interests", [[""], ["   "], ["a" * 81], ["history"] * 9])

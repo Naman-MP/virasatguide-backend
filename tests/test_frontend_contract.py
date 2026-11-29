@@ -38,7 +38,7 @@ def test_actual_frontend_wrappers_with_real_mongo(monkeypatch):
     monkeypatch.setenv('MONGODB_DB', database_name)
     monkeypatch.setenv('FRONTEND_URL', 'http://localhost:5173/src/dashboard/index.html')
     monkeypatch.setenv('GOOGLE_REDIRECT_URI', 'http://127.0.0.1:8000/auth/google/callback')
-    monkeypatch.setenv('FISH_AUDIO_API_KEY', 'contract-test-not-a-real-key')
+    monkeypatch.setenv('VULTR_INFERENCE_API_KEY', 'contract-test-not-a-real-key')
     monkeypatch.setenv('GOOGLE_CLIENT_ID', 'contract-test-client')
     monkeypatch.setenv('GOOGLE_CLIENT_SECRET', 'contract-test-secret')
     @asynccontextmanager
@@ -66,8 +66,8 @@ def test_actual_frontend_wrappers_with_real_mongo(monkeypatch):
     monkeypatch.setattr(capabilities, 'ai_ready', AsyncMock(return_value=True))
     original_client = httpx.AsyncClient
     def upstream(request):
-        """Provide controlled Fish Audio and geocoder responses for the frontend integration."""
-        if request.url.host == 'api.fish.audio':
+        """Provide controlled Vultr speech and geocoder responses for the frontend integration."""
+        if request.url.host == 'api.vultrinference.com':
             return httpx.Response(200,content=b'ID3'+b'fixture-audio'*100,headers={'content-type':'audio/mpeg'})
         if request.url.host == 'geocoding-api.open-meteo.com':
             return httpx.Response(200,json={'results':[{'id':1269515,'name':'Jaipur','admin1':'Rajasthan','country':'India','country_code':'IN','latitude':26.91962,'longitude':75.78781}]})

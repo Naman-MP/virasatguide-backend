@@ -1,4 +1,4 @@
-"""The audio route reads saved stories and sends only their text to Fish Audio."""
+"""The audio route reads saved stories and sends only their text to Vultr."""
 
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -17,8 +17,8 @@ STORY = {"monument_id": 7, "story": "A vivid monument story.",
 MP3 = b"ID3\x04\x00\x00\x00\x00\x00\x00audio"
 
 
-class FakeFishClient:
-    """Supply deterministic audio bytes and record the outgoing Fish Audio request."""
+class FakeVultrClient:
+    """Supply deterministic audio bytes and record the outgoing Vultr request."""
     def __init__(self, response=None, error=None):
         """Initialize the fixture state for the operations used in these tests."""
         self.response = response
@@ -42,7 +42,7 @@ class FakeFishClient:
 
 
 def setup_api(monument=MONUMENT, saved=True):
-    """Construct a test API with fixture storage, authentication, and Fish Audio."""
+    """Construct a test API with fixture storage, authentication, and Vultr."""
     stories = SimpleNamespace(find_one=AsyncMock(return_value={"result": STORY} if saved else None))
     db = SimpleNamespace(monuments=SimpleNamespace(find_one=AsyncMock(return_value=monument)),
                          tour_stories=stories)
@@ -66,7 +66,7 @@ def test_audio_requires_login_and_valid_id():
 
 def test_audio_requires_monument_and_saved_story(monkeypatch):
     """Verify audio requires monument and saved story."""
-    monkeypatch.setenv("FISH_AUDIO_API_KEY", "test-key")
+    monkeypatch.setenv("VULTR_INFERENCE_API_KEY", "test-key")
     api, db = setup_api(monument=None)
     try:
         assert api.post("/api/v1/monuments/7/audio").status_code == 404
@@ -79,9 +79,9 @@ def test_audio_requires_monument_and_saved_story(monkeypatch):
         app.dependency_overrides.clear()
 
 
-def test_audio_requires_fish_key(monkeypatch):
-    """Verify audio requires Fish Audio key."""
-    monkeypatch.delenv("FISH_AUDIO_API_KEY", raising=False)
+def test_audio_requires_vultr_key(monkeypatch):
+    """Verify audio requires Vultr key."""
+    monkeypatch.delenv("VULTR_INFERENCE_API_KEY", raising=False)
     api, _ = setup_api()
     try:
         assert api.post("/api/v1/monuments/7/audio").status_code == 503
@@ -89,13 +89,12 @@ def test_audio_requires_fish_key(monkeypatch):
         app.dependency_overrides.clear()
 
 
-def test_audio_returns_mp3_with_free_model_and_optional_voice(monkeypatch):
-    """Verify audio returns MP3 with free model and optional voice."""
+def test_audio_returns_mp3_with_documented_model_and_voice(monkeypatch):
+    """Verify the Vultr model, voice, and returned binary audio."""
     import virasatguide_backend.routes.tts as route
-    monkeypatch.setenv("FISH_AUDIO_API_KEY", "test-key")
-    monkeypatch.setenv("FISH_AUDIO_VOICE_ID", "voice-123")
-    fish = FakeFishClient(httpx.Response(200, content=MP3))
-    monkeypatch.setattr(route.httpx, "AsyncClient", lambda **kwargs: fish)
+    monkeypatch.setenv("VULTR_INFERENCE_API_KEY", "test-key")
+    vultr = FakeVultrClient(httpx.Response(200, content=MP3))
+    monkeypatch.setattr(route.httpx, "AsyncClient", lambda **kwargs: vultr)
     api, _ = setup_api()
     try:
         response = api.post("/api/v1/monuments/7/audio")
@@ -103,11 +102,11 @@ def test_audio_returns_mp3_with_free_model_and_optional_voice(monkeypatch):
         assert response.content == MP3
         assert response.headers["content-type"] == "audio/mpeg"
         assert response.headers["cache-control"] == "private, no-store"
-        url, request = fish.calls[0]
-        assert url == "https://api.fish.audio/v1/tts"
-        assert request["headers"] == {"Authorization": "Bearer test-key", "model": "s2.1-pro-free"}
-        assert request["json"] == {"text": STORY["story"], "format": "mp3",
-                                   "reference_id": "voice-123"}
+        url, request = vultr.calls[0]
+        assert url == "https://api.vultrinference.com/v1/audio/speech"
+        assert request["headers"] == {"Authorization": "Bearer test-key"}
+        assert request["json"] == {"model": "qwen3-tts-12hz-1.7b", "voice": "aiden",
+                                   "input": STORY["story"], "response_format": "mp3"}
     finally:
         app.dependency_overrides.clear()
 
@@ -115,19 +114,19 @@ def test_audio_returns_mp3_with_free_model_and_optional_voice(monkeypatch):
 def test_audio_handles_provider_failure_and_timeout(monkeypatch):
     """Verify audio handles provider failure and timeout."""
     import virasatguide_backend.routes.tts as route
-    monkeypatch.setenv("FISH_AUDIO_API_KEY", "test-key")
-    monkeypatch.delenv("FISH_AUDIO_VOICE_ID", raising=False)
-    fish = FakeFishClient(httpx.Response(401, json={"message": "bad key"}))
-    monkeypatch.setattr(route.httpx, "AsyncClient", lambda **kwargs: fish)
+    monkeypatch.setenv("VULTR_INFERENCE_API_KEY", "test-key")
+    vultr = FakeVultrClient(httpx.Response(401, json={"message": "bad key"}))
+    monkeypatch.setattr(route.httpx, "AsyncClient", lambda **kwargs: vultr)
     api, _ = setup_api()
     try:
         response = api.post("/api/v1/monuments/7/audio")
         assert response.status_code == 502
         assert "bad key" not in response.text
-        assert fish.calls[0][1]["json"] == {"text": STORY["story"], "format": "mp3"}
-        fish.response = httpx.Response(200, json={"message": "not audio"})
+        assert vultr.calls[0][1]["json"] == {"model": "qwen3-tts-12hz-1.7b", "voice": "aiden",
+                                              "input": STORY["story"], "response_format": "mp3"}
+        vultr.response = httpx.Response(200, json={"message": "not audio"})
         assert api.post("/api/v1/monuments/7/audio").status_code == 502
-        fish.error = httpx.ReadTimeout("too slow")
+        vultr.error = httpx.ReadTimeout("too slow")
         assert api.post("/api/v1/monuments/7/audio").status_code == 504
     finally:
         app.dependency_overrides.clear()

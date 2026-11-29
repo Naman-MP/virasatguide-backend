@@ -1,4 +1,4 @@
-"""Values passed between the two LangGraph steps."""
+"""Values passed between the two LangChain steps."""
 
 from typing import TypedDict
 

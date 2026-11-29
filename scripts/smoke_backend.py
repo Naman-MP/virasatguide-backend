@@ -1,4 +1,4 @@
-"""Opt-in full API smoke test with Atlas, configured AI providers, search and Fish Audio.
+"""Opt-in full API smoke test with Atlas, configured AI providers, search and Vultr speech.
 
 Run with `uv run python scripts/smoke_backend.py`. It creates a disposable
 MongoDB database, seeds public monument records, and removes that database
@@ -36,8 +36,8 @@ def checked(response, expected=200):
 
 def main():
     """Exercise the real-service flow inside a disposable Atlas database."""
-    if not os.getenv("FISH_AUDIO_API_KEY"):
-        raise RuntimeError("Set FISH_AUDIO_API_KEY before running the complete smoke test")
+    if not (os.getenv("VULTR_INFERENCE_API_KEY") or os.getenv("VULTr_INFERENCE_API_KEY")):
+        raise RuntimeError("Set VULTR_INFERENCE_API_KEY before running the complete smoke test")
     output = Path(os.getenv("QA_OUTPUT_DIR", "/private/tmp/virasat-backend-qa"))
     output.mkdir(parents=True, exist_ok=True)
     checks = []
@@ -112,7 +112,7 @@ def main():
             audio = checked(api.post(f"/api/v1/monuments/{mid}/audio", headers=headers))
             assert audio.headers["content-type"] == "audio/mpeg" and len(audio.content) > 1000
             (output / "tour.mp3").write_bytes(audio.content)
-            passed("real Fish Audio MP3 generation")
+            passed("real Vultr speech MP3 generation")
 
             tour = checked(api.post("/api/v1/travel/tour-sessions", json={"monument_id": mid}, headers=headers), 201).json()
             path = "/api/v1/travel/tour-sessions/" + tour["session_id"]

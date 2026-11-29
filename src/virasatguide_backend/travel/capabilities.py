@@ -29,9 +29,9 @@ async def ai_ready() -> bool:
     if _ai_probe["config"] == config and now - _ai_probe["checked"] < 60:
         return _ai_probe["ready"]
     ready = False
-    if config["gemini_model"] or config["ollama_model"]:
+    if config["vultr_model"]:
         try:
-            text = await asyncio.wait_for(generate("Reply only READY.", "Service readiness check.", max_tokens=128, temperature=0), timeout=6)
+            text = await asyncio.wait_for(generate("Reply only READY.", "Service readiness check.", max_tokens=128, temperature=0), timeout=10)
             ready = isinstance(text, str) and text.strip().rstrip(".") == "READY"
         except Exception:
             pass

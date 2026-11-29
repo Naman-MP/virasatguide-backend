@@ -4,7 +4,7 @@
 
 `search_providers.py` contains the licensed-provider interfaces and empty registries. `search.py` validates results and saves private, expiring offer snapshots. No real inventory vendor is integrated yet. `planning_offers.py` resolves selected offers and separates confirmed quotes from model estimates. `capabilities.py` probes operational readiness rather than trusting route/key presence.
 
-`planner.py` researches the route, checks the draft and calculates estimates. `retrieval.py` answers questions from saved tour evidence. `pdf.py` renders saved plans without new AI/provider calls. `llm.py` uses the shared Gemini/Ollama client.
+`planner.py` researches the route, checks the draft and calculates estimates. `retrieval.py` answers questions from saved tour evidence. `pdf.py` renders saved plans without new AI/provider calls. `llm.py` uses the shared Vultr client.
 
 See the root `docs/travel-api.md` and `docs/openapi.json` for exact frontend integration details.
 

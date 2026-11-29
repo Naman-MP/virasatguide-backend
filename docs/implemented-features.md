@@ -1,5 +1,7 @@
 # Implemented backend features and final verification
 
+> For current generation and speech configuration, see the [Vultr setup](travel-api.md#setup). Provider details below describe the earlier integration and its QA results.
+
 Verification date: 2026-11-22. Tested application snapshot: `e74339fa7a35e109c8027cebed52aac40cea77a4`. This note records existing implemented functionality and the latest verification; it does not claim new live vendor integrations.
 
 The code has been simplified for readability, and small additional features have been implemented alongside the existing backend. The feature list below describes the current backend.

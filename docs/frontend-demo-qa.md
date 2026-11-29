@@ -1,5 +1,7 @@
 # Frontend demo QA handoff
 
+> For current generation and speech configuration, see the [Vultr setup](travel-api.md#setup). Provider details below describe the earlier integration and its QA results.
+
 This report records the November 22 website and backend checks and the fixes prepared for the follow-up release. The [API contract](frontend-contract.md) describes the integration, and [OpenAPI](openapi.json) defines the exact request and response shapes.
 
 **Demo blocker observed on the public site.** The production backend had no usable Gemini or hosted Ollama configuration. Fresh story generation, starting a tour, and itinerary generation returned 503. Taj Mahal audio returned 404 because production had no saved story for its current configuration. The Atlas connection was healthy. The same story, audio, tour and planning flows worked with the local model and disposable Atlas data, although the dated itinerary needed a retry.

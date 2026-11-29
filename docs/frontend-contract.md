@@ -1,5 +1,7 @@
 # Frontend contract, Google-linked credentials and migration
 
+> For current generation and speech configuration, see the [Vultr setup](travel-api.md#setup). Provider details below describe the earlier integration and its QA results.
+
 Status: merged into `main` and deployed to the existing production backend on 2026-11-22. Release commit `9ed1723` passed both Vercel build checks and live API smoke checks. No production secrets changed. The separate frontend repository was read only.
 
 ## Inspected frontend and initial gaps
