@@ -1264,6 +1264,136 @@
         }
       }
     },
+    "/api/v1/travel/transport/booking-links": {
+      "post": {
+        "tags": [
+          "Travel"
+        ],
+        "summary": "Transport Booking Links",
+        "description": "Return public travel pages for the requested journey.",
+        "operationId": "transport_booking_links_api_v1_travel_transport_booking_links_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransportSearchInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingLinks"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required."
+          },
+          "404": {
+            "description": "Resource not found for this user."
+          },
+          "409": {
+            "description": "Another question is being saved or a request ID was reused."
+          },
+          "502": {
+            "description": "The model returned invalid output."
+          },
+          "503": {
+            "description": "Database, destination research or configured AI providers are unavailable."
+          },
+          "504": {
+            "description": "The final AI provider call timed out."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/travel/hotels/booking-links": {
+      "post": {
+        "tags": [
+          "Travel"
+        ],
+        "summary": "Hotel Booking Links",
+        "description": "Return public hotel pages for the requested destination.",
+        "operationId": "hotel_booking_links_api_v1_travel_hotels_booking_links_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HotelSearchInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingLinks"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required."
+          },
+          "404": {
+            "description": "Resource not found for this user."
+          },
+          "409": {
+            "description": "Another question is being saved or a request ID was reused."
+          },
+          "502": {
+            "description": "The model returned invalid output."
+          },
+          "503": {
+            "description": "Database, destination research or configured AI providers are unavailable."
+          },
+          "504": {
+            "description": "The final AI provider call timed out."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/auth/google/status": {
       "get": {
         "tags": [
@@ -1470,6 +1600,23 @@
           "password"
         ],
         "title": "Body_login_auth_login_post"
+      },
+      "BookingLinks": {
+        "properties": {
+          "urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Urls"
+          }
+        },
+        "type": "object",
+        "required": [
+          "urls"
+        ],
+        "title": "BookingLinks",
+        "description": "Public web links that users can open to check travel options."
       },
       "Capabilities": {
         "properties": {

@@ -12,6 +12,7 @@ from virasatguide_backend.data.database import get_database
 from virasatguide_backend.data.monuments import get_monument
 from virasatguide_backend.routes.auth import get_current_user
 from virasatguide_backend.services.stories import get_or_create_story
+from .booking_links import BookingLinks, find_booking_links
 from .capabilities import Capabilities, get_capabilities
 from .search import search_transport, search_hotels
 from .search_models import future_dates, TransportSearchInput, TransportSearchResult, HotelSearchInput, HotelSearchResult
@@ -173,3 +174,17 @@ async def places_suggest(q: Annotated[str, Query(min_length=1, max_length=120)],
     """Public city suggestions; a failed provider never invents a location."""
     response.headers["Cache-Control"] = "no-store"
     return await suggest_places(q.strip())
+
+
+@router.post("/transport/booking-links", response_model=BookingLinks)
+async def transport_booking_links(request: TransportSearchInput, response: Response, user: User):
+    """Return public travel pages for the requested journey."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await find_booking_links(request, "transport")
+
+
+@router.post("/hotels/booking-links", response_model=BookingLinks)
+async def hotel_booking_links(request: HotelSearchInput, response: Response, user: User):
+    """Return public hotel pages for the requested destination."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await find_booking_links(request, "hotel")

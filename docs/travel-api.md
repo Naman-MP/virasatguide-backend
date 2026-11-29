@@ -344,3 +344,13 @@ Use the existing Google HttpOnly cookie plus `credentials: "include"` and the fr
 Username: 3-32 ASCII letters, numbers, `.`, `_`, `-`; `google:` is reserved. Password: 8-128 characters, preserved exactly and hashed with Argon2 in a worker thread. New local registrations share these rules. Existing local accounts retain their identities, hashes and password-login support, including legacy names outside the new signup format. Unknown/wrong credentials both return the same 401. Setup returns 401 without authentication, 403 for a non-Google account/untrusted cookie Origin, 409 for configured credentials or a taken name, 422 for malformed inputs, and 503 for unavailable storage. Duplicate local registration retains its existing 400 response. Validation errors omit submitted input values.
 
 Run the safe login-name audit/migration before starting this version against an existing database. Startup also reruns it idempotently and refuses ambiguous collisions. See [migration steps, test evidence and release status](frontend-contract.md). No existing account, saved story, session, plan, offer or index is deleted.
+
+## Web-researched booking links
+
+Signed-in users can call `POST /api/v1/travel/transport/booking-links` using the same body as `/transport/search`, or `POST /api/v1/travel/hotels/booking-links` using the same body as `/hotels/search`. The response contains only URLs:
+
+```json
+{"urls": ["https://example.com/booking"]}
+```
+
+The URL above illustrates the response shape. The backend searches public pages using DuckDuckGo with a Bing fallback, asks Qwen to select relevant results, and returns only safe HTTPS URLs that actually appeared in the search results. The frontend should label these **Check on provider**. The provider page may require users to re-enter dates or travelers. Search does not establish current availability, an actual price, or a booking. An empty selection returns an empty list. Search failure returns 503, search timeout returns 504, and an invalid model selection returns 502. These routes do not change the confirmed-inventory search capability flags or create selectable offers.
