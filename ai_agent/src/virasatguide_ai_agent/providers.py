@@ -48,6 +48,7 @@ async def generate(instruction: str, context: str, *, schema: type[BaseModel] | 
                 model=VULTR_CHAT_MODEL, base_url=VULTR_API_BASE, api_key=key,
                 temperature=temperature, max_tokens=max_tokens, max_retries=0,
                 timeout=60, http_async_client=client, use_responses_api=False,
+                extra_body={"reasoning": {"enabled": False}},
             )
             if schema:
                 model = model.bind(response_format={

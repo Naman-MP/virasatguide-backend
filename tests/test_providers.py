@@ -50,6 +50,7 @@ def test_langchain_calls_vultr(monkeypatch, structured):
         assert request.headers["authorization"] == "Bearer test-vultr-key"
         data = json.loads(request.content)
         assert data["model"] == "qwen3.8-flash-next"
+        assert data["reasoning"] == {"enabled": False}
         assert data["messages"] == [{"role": "system", "content": "Answer."},
                                     {"role": "user", "content": '{"city":"Agra"}'}]
         if structured:
