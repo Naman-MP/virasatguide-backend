@@ -24,4 +24,28 @@ The owner must supply an approved provider and API access before real inventory 
 
 ## Deployment verification
 
-Release checks passed. Authenticated production checks with future dates will be recorded after the updated deployment is available.
+Vercel deployed commit `5dac1b2378a53fbb62a1fd11394b308b3d698f92` successfully to `https://virasatguide-backend-epsu.vercel.app`. Checks completed at `2026-12-02T09:35:57.957095+00:00` with disposable password-authenticated accounts and a departure 30 days ahead; hotel searches covered two travelers, one room, and three nights. Both test accounts were removed from MongoDB afterward.
+
+| Production check | Result |
+| --- | --- |
+| Register, login, authenticated profile | Passed |
+| Car-only links | 200, five car/cab pages |
+| Train-only links | 200, five train pages |
+| Flight-only links | 200, four flight pages |
+| Bus-only links | 200, five bus pages |
+| All four modes | 200 in both runs; each had partial coverage (one lacked train pages, the next lacked bus pages) |
+| Jaipur hotel links | Initial 503; retry 200 with four hotel pages |
+| Confirmed transport/hotel searches | 200, explicit unavailable status and no offers |
+| Missing authentication / invalid mode | 401 / 422 |
+| Capability flags | transport_search=false, hotel_search=false, extended_planning=true, profile_onboarding=true |
+| Disposable test-account cleanup | Passed for both accounts |
+
+These checks demonstrate usable booking-page discovery, not live inventory integration or guaranteed search availability. Free web engines can omit a mode or temporarily return no usable hotel pages. The existing URLs-only contract cannot communicate which modes are missing: the frontend should keep **Check on provider** labels and allow retries after temporary errors. No frontend files or production secrets were changed.
+
+## Files changed
+
+- `src/virasatguide_backend/travel/booking_links.py`: independent service searches, relevance filtering, timeout handling, balanced selection and safe ranking fallback.
+- `tests/test_booking_links.py`: focused regression tests.
+- `src/virasatguide_backend/travel/README.md`: folder flow documentation.
+- `docs/travel-api.md`: exact unchanged contracts, selection behavior and provider-access requirements.
+- `docs/booking-links-verification.md`: automated and production evidence, limitations and remaining blocker.
