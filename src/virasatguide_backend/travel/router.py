@@ -177,14 +177,14 @@ async def places_suggest(q: Annotated[str, Query(min_length=1, max_length=120)],
 
 
 @router.post("/transport/booking-links", response_model=BookingLinks)
-async def transport_booking_links(request: TransportSearchInput, response: Response, user: User):
+async def transport_booking_links(request: TransportSearchInput, response: Response, user: User, database: Database):
     """Return public travel pages for the requested journey."""
     response.headers["Cache-Control"] = "private, no-store"
-    return await find_booking_links(request, "transport")
+    return await find_booking_links(request, "transport", database)
 
 
 @router.post("/hotels/booking-links", response_model=BookingLinks)
-async def hotel_booking_links(request: HotelSearchInput, response: Response, user: User):
+async def hotel_booking_links(request: HotelSearchInput, response: Response, user: User, database: Database):
     """Return public hotel pages for the requested destination."""
     response.headers["Cache-Control"] = "private, no-store"
-    return await find_booking_links(request, "hotel")
+    return await find_booking_links(request, "hotel", database)

@@ -2,12 +2,14 @@
 
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock
+from types import SimpleNamespace
+import asyncio
 
 import pytest
 from fastapi.testclient import TestClient
 
 from virasatguide_backend.main import app
-from virasatguide_backend.data.database import get_users_collection
+from virasatguide_backend.data.database import get_users_collection, get_database
 from virasatguide_backend.routes.auth import get_current_user
 from virasatguide_backend.travel import booking_links
 
@@ -23,6 +25,8 @@ def client():
     """Provide a signed-in caller and clear dependency overrides after testing."""
     app.dependency_overrides[get_current_user] = lambda: {"username": "traveler"}
     app.dependency_overrides[get_users_collection] = lambda: object()
+    cache = SimpleNamespace(find_one=AsyncMock(return_value=None), update_one=AsyncMock())
+    app.dependency_overrides[get_database] = lambda: SimpleNamespace(booking_link_cache=cache)
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -228,3 +232,52 @@ def test_misspelled_route_uses_canonical_search_query(client, monkeypatch):
     response = client.post("/api/v1/travel/transport/booking-links", json=body)
     assert response.status_code == 200 and response.json() == {"urls": [candidate["url"]]}
     assert calls == ["bangalore to mysore car rental taxi booking"]
+
+
+
+def test_public_cache_reuses_aliases_and_avoids_web_outage(monkeypatch):
+    """Fresh validated cached pages satisfy the same route despite a search outage."""
+    candidate = {"url": "https://cabs.example/bangalore-mysore-car", "title": "Bangalore to Mysore cab", "snippet": ""}
+    cache = SimpleNamespace(find_one=AsyncMock(return_value={"pages": [candidate]}), update_one=AsyncMock())
+    search = AsyncMock(side_effect=RuntimeError("must not search"))
+    monkeypatch.setattr(booking_links, "mode_pages", search)
+    result = asyncio.run(booking_links.cached_mode_pages("query", "car", ["Banglore", "Mysuru"], SimpleNamespace(booking_link_cache=cache)))
+    assert result == ([candidate], False)
+    search.assert_not_awaited()
+    assert "$gt" in cache.find_one.await_args.args[0]["expires_at"]
+
+
+def test_cache_writes_only_successful_validated_pages(monkeypatch):
+    """No empty or failed search is persisted; cached public pages expire after six hours."""
+    cache = SimpleNamespace(find_one=AsyncMock(return_value=None), update_one=AsyncMock())
+    database = SimpleNamespace(booking_link_cache=cache)
+    search = AsyncMock(return_value=([page("train")], False))
+    monkeypatch.setattr(booking_links, "mode_pages", search)
+    asyncio.run(booking_links.cached_mode_pages("query", "train", ["Delhi", "Jaipur"], database))
+    saved = cache.update_one.await_args.args[1]["$set"]
+    assert saved["pages"] == [page("train")]
+    assert saved["expires_at"] - saved["retrieved_at"] == timedelta(hours=6)
+    cache.update_one.reset_mock()
+    search.return_value = ([], True)
+    assert asyncio.run(booking_links.cached_mode_pages("query", "train", ["Delhi", "Jaipur"], database)) == ([], True)
+    cache.update_one.assert_not_awaited()
+
+
+def test_cache_errors_do_not_discard_live_results(monkeypatch):
+    """Cache read/write failures remain nonfatal and expose no storage details."""
+    from pymongo.errors import PyMongoError
+    cache = SimpleNamespace(find_one=AsyncMock(side_effect=PyMongoError("private")), update_one=AsyncMock(side_effect=PyMongoError("private")))
+    monkeypatch.setattr(booking_links, "mode_pages", AsyncMock(return_value=([page("car")], False)))
+    assert asyncio.run(booking_links.cached_mode_pages("query", "car", ["Delhi", "Jaipur"], SimpleNamespace(booking_link_cache=cache))) == ([page("car")], False)
+
+
+def test_cache_revalidates_urls_and_separates_routes(monkeypatch):
+    """Unsafe or wrong-mode cached data is discarded; route and service keys remain distinct."""
+    cache = SimpleNamespace(find_one=AsyncMock(return_value={"pages": [page("flight")]}), update_one=AsyncMock())
+    search = AsyncMock(return_value=([], False))
+    monkeypatch.setattr(booking_links, "mode_pages", search)
+    keys = []
+    for locations, mode in [(["Delhi", "Jaipur"], "car"), (["Jaipur", "Delhi"], "car"), (["Delhi", "Jaipur"], "bus")]:
+        asyncio.run(booking_links.cached_mode_pages("query", mode, locations, SimpleNamespace(booking_link_cache=cache)))
+        keys.append(cache.find_one.await_args.args[0]["_id"])
+    assert len(set(keys)) == 3 and search.await_count == 3

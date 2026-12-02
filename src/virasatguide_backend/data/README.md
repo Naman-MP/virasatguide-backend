@@ -24,3 +24,5 @@ Passwords are stored as hashes. API keys stay in environment settings. Vultr nar
 | [stories.py](stories.py) | Cache identity from monument content and active models |
 
 The stable account key controls ownership across both Google and password login. The normalized login index covers accounts with chosen names. Legacy collisions reserve the name and preserve original casing. The stable Google subject index path uses the unique internal username to protect concurrent signup. The monument ID and story cache key also have unique indexes. Travel offers include owner and expiry fields and a TTL index. Private sessions and saved plans are retrieved by owner. See the [migration guide](../../../docs/frontend-contract.md#login-name-migration).
+
+`booking_link_cache` stores successful public booking-page searches for six hours. The hashed route/mode key contains no account identity; records contain observed page URLs/titles/snippets, retrieval time and expiry. Startup creates its TTL index automatically. This does not change private trip plans, tour sessions, users or confirmed travel offers.

@@ -184,7 +184,7 @@ def test_database_lifecycle(monkeypatch, failure):
     import asyncio
     monkeypatch.setenv('MONGODB_URI', 'mongodb://localhost')
     monkeypatch.setenv('JWT_SECRET_KEY', 'test-only-signing-secret-at-least-32-characters')
-    fake_db = SimpleNamespace(users=Users(), monuments=SimpleNamespace(create_index=AsyncMock()), tour_stories=SimpleNamespace(create_index=AsyncMock()), travel_offers=SimpleNamespace(create_index=AsyncMock()))
+    fake_db = SimpleNamespace(users=Users(), monuments=SimpleNamespace(create_index=AsyncMock()), tour_stories=SimpleNamespace(create_index=AsyncMock()), travel_offers=SimpleNamespace(create_index=AsyncMock()), booking_link_cache=SimpleNamespace(create_index=AsyncMock()))
     class Client:
         """Represent a MongoDB client that exposes only the startup operations under test."""
         admin = SimpleNamespace(command=AsyncMock(side_effect=ConnectionFailure('offline') if failure else None))
@@ -208,6 +208,7 @@ def test_database_lifecycle(monkeypatch, failure):
             fake_db.monuments.create_index.assert_awaited_once_with('id', unique=True)
             fake_db.tour_stories.create_index.assert_awaited_once_with('story_key', unique=True)
             fake_db.travel_offers.create_index.assert_awaited_once_with('expires_at', expireAfterSeconds=0)
+            fake_db.booking_link_cache.create_index.assert_awaited_once_with('expires_at', expireAfterSeconds=0)
         client.close.assert_awaited_once()
         assert app_stub.state.database is None
     asyncio.run(check())

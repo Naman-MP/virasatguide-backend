@@ -32,6 +32,7 @@ async def lifespan(app: FastAPI):
         await app.state.database.monuments.create_index("id", unique=True)
         await app.state.database.tour_stories.create_index("story_key", unique=True)
         await app.state.database.travel_offers.create_index("expires_at", expireAfterSeconds=0)
+        await app.state.database.booking_link_cache.create_index("expires_at", expireAfterSeconds=0)
         yield
     finally:
         await client.close()

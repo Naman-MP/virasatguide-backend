@@ -29,3 +29,5 @@ Reuse a tour question's request ID after a retryable conflict. The same saved qu
 ## Public booking-page discovery
 
 `booking_links.py` searches individual requested services, filters route/service evidence and unsafe, editorial, stale or reverse-route pages, and returns at most five deduplicated provider URLs. DuckDuckGo falls back to Bing; optional AI ranking falls back to deterministic selection. Independent mode failures preserve other results. This does not supply inventory or prices and does not enable inventory capability flags. See `docs/travel-api.md` and `docs/booking-links-verification.md` in the repository root.
+
+Successful booking-page searches are reused for six hours in `booking_link_cache`, keyed by normalized route and mode. Cached pages are revalidated and contain no account/session data. Expiry is checked in queries and enforced with a MongoDB TTL index. Cache failures do not discard fresh search results.

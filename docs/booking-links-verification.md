@@ -54,4 +54,6 @@ These checks demonstrate usable booking-page discovery, not live inventory integ
 
 The reported route exposed an exact-spelling filter: a request for Banglore could reject pages using Bangalore or Bengaluru; Mysore could reject Mysuru pages. Explicit city aliases now normalize the search query and match provider evidence while preserving the original request. Word boundaries still exclude similarly named cities; direction and mode checks remain enforced. Mode detection no longer classifies services from the provider hostname.
 
-Full regression suite after this fix: **277 passed, 2 skipped** (the same opt-in integration checks described above). Booking-link tests: **39 passed**. Production route checks will be recorded after deployment.
+Full regression suite after this fix: **277 passed, 2 skipped** (the same opt-in integration checks described above). Booking-link tests at that stage: **39 passed**. Production car links returned 200 for the exact `banglore` → `mysore` spelling, but bus/hotel searches still experienced intermittent upstream failures. A six-hour MongoDB cache was therefore added for actual successful, validated public searches. It is keyed by normalized route/mode, ignores expired entries, revalidates URLs, stores no failed searches or user identities, and tolerates cache read/write failures. Startup creates the TTL index automatically; no manual data migration or secrets are needed.
+
+Verification after caching will be recorded below.

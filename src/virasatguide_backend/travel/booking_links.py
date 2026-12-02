@@ -2,14 +2,17 @@
 
 import asyncio
 import ipaddress
+import json
+from hashlib import sha256
 import re
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import unquote, urlsplit
 
 from ddgs import DDGS
 from ddgs.exceptions import DDGSException
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
+from pymongo.errors import PyMongoError
 
 from .llm import generate_json
 from .search_models import safe_booking_url
@@ -166,7 +169,32 @@ async def mode_pages(query: str, mode: str, locations: list[str]) -> tuple[list[
         return [], False
 
 
-async def find_booking_links(request, kind: str) -> BookingLinks:
+async def cached_mode_pages(query: str, mode: str, locations: list[str], database) -> tuple[list[dict], bool]:
+    """Reuse successful public searches for six hours across Vercel instances, never cache failures."""
+    identity = [mode, *[(city_aliases(place)[0], place.partition(",")[2].strip().casefold()) for place in locations]]
+    key = sha256(json.dumps(identity).encode()).hexdigest()
+    now = datetime.now(timezone.utc)
+    try:
+        saved = await database.booking_link_cache.find_one({"_id": key, "expires_at": {"$gt": now}})
+        if saved:
+            pages = [page for page in saved["pages"] if useful_page(page, mode, locations)]
+            if pages:
+                return pages, False
+    except PyMongoError:
+        pass  # Cache outages must not prevent a fresh public search.
+    pages, timed_out = await mode_pages(query, mode, locations)
+    pages = [page for page in pages if useful_page(page, mode, locations)]
+    if pages:
+        try:
+            await database.booking_link_cache.update_one({"_id": key}, {"$set": {
+                "pages": pages, "retrieved_at": now, "expires_at": now + timedelta(hours=6),
+            }}, upsert=True)
+        except PyMongoError:
+            pass  # A successful search remains usable even if caching fails.
+    return pages, timed_out
+
+
+async def find_booking_links(request, kind: str, database) -> BookingLinks:
     """Search each mode, optionally rank validated results, and balance providers across modes."""
     if kind == "transport":
         locations = [request.origin.label, *(stop.label for stop in request.stops), request.destination.label]
@@ -174,7 +202,7 @@ async def find_booking_links(request, kind: str) -> BookingLinks:
     else:
         locations, modes = [request.destination], ["hotel"]
     route = " to ".join(city_aliases(location)[0] for location in locations)
-    batches = await asyncio.gather(*(mode_pages(f"{route} {QUERY_TERMS[mode]}", mode, locations) for mode in modes))
+    batches = await asyncio.gather(*(cached_mode_pages(f"{route} {QUERY_TERMS[mode]}", mode, locations, database) for mode in modes))
     pages = [{**page, "mode": mode} for mode, (batch, _) in zip(modes, batches) for page in batch
              if useful_page(page, mode, locations)]
     if not pages:
