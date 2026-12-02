@@ -109,6 +109,13 @@ def useful_page(page: dict, mode: str, locations: list[str]) -> bool:
                 return False
         except ValueError:
             return False
+    for value in re.findall(r"(?<!\d)\d{1,2}-[a-z]{3}-\d{2,4}(?!\d)", address):
+        try:
+            pattern = "%d-%b-%Y" if len(value.rsplit("-", 1)[1]) == 4 else "%d-%b-%y"
+            if datetime.strptime(value, pattern).date() < date.today():
+                return False
+        except ValueError:
+            return False
     if any(int(year) < date.today().year for year in re.findall(r"(?<!\d)(20\d{2})(?!\d)", address)):
         return False
     # If the title/path names a service, snippets cannot turn a flight page into a car page.

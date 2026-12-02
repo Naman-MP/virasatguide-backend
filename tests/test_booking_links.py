@@ -281,3 +281,11 @@ def test_cache_revalidates_urls_and_separates_routes(monkeypatch):
         asyncio.run(booking_links.cached_mode_pages("query", mode, locations, SimpleNamespace(booking_link_cache=cache)))
         keys.append(cache.find_one.await_args.args[0]["_id"])
     assert len(set(keys)) == 3 and search.await_count == 3
+
+
+@pytest.mark.parametrize("departure", ["28-Jan-2025", "01-Sep-25"])
+def test_named_month_date_urls_are_rejected(departure):
+    """Do not reuse a past journey URL whose date is not in ISO format."""
+    candidate = {"url": "https://buses.example/bangalore-to-mysore-bus?onward=" + departure,
+                 "title": "Bengaluru to Mysuru bus booking", "snippet": ""}
+    assert not booking_links.useful_page(candidate, "bus", ["Banglore", "Mysore"])

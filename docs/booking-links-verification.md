@@ -56,4 +56,22 @@ The reported route exposed an exact-spelling filter: a request for Banglore coul
 
 Full regression suite after this fix: **277 passed, 2 skipped** (the same opt-in integration checks described above). Booking-link tests at that stage: **39 passed**. Production car links returned 200 for the exact `banglore` → `mysore` spelling, but bus/hotel searches still experienced intermittent upstream failures. A six-hour MongoDB cache was therefore added for actual successful, validated public searches. It is keyed by normalized route/mode, ignores expired entries, revalidates URLs, stores no failed searches or user identities, and tolerates cache read/write failures. Startup creates the TTL index automatically; no manual data migration or secrets are needed.
 
-Verification after caching will be recorded below.
+### Cache-backed production verification
+
+The cache-backed backend (`30aa84512e1887559ab35e494dd08a4e1208e706`) deployed successfully. At `2026-12-02T10:20:30.250892+00:00`, signed-in production requests used the exact `banglore` → `mysore` labels and dates 30 days ahead. The public cache was warmed using real pages observed during this session's searches, including earlier successful searches; no booking URLs or page titles were invented. Explicit India/Karnataka label variants reuse the same observed pages under separate normalized keys.
+
+| Exact-route production check | Result |
+| --- | --- |
+| Car only | 200, three cab/car pages |
+| Train only | 200, five train pages |
+| Flight only | 200, five flight pages; route availability remains unverified |
+| Bus only | 200, four bus pages |
+| All modes | 200, five links covering all four requested modes |
+| Mysore hotels | 200, five hotel pages |
+| Confirmed inventory searches | 200, unavailable; inventory capability flags remain false |
+| Authentication / invalid mode | 401 / 422 |
+| Disposable account cleanup | Passed |
+
+Full regression suite including cache and named-month stale-date handling: **283 passed, 2 skipped**; booking-link tests: **45 passed**. Cache tests cover expiry-query enforcement, six-hour writes, rejection of failed/empty searches, URL revalidation, route/mode separation, and nonfatal storage failures. Lifecycle tests verify the automatic TTL index.
+
+This fixes the reported spelling rejection and lets repeat requests use actual observed results during search outages. It does not guarantee a first-time search succeeds, does not create real inventory, and does not establish a route's availability. The URLs-only response contract and existing capability fields remain unchanged. No frontend changes are required.
