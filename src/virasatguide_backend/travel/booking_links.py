@@ -60,6 +60,31 @@ QUERY_TERMS = {"car": "car rental taxi booking",
                "bus": "bus tickets booking", "hotel": "hotel booking"}
 
 
+# Search engines and provider URLs often use older city names or common spellings.
+CITY_ALIASES = (
+    ("bangalore", "bengaluru", "banglore"),
+    ("mysore", "mysuru"),
+    ("mumbai", "bombay"),
+    ("chennai", "madras"),
+    ("kolkata", "calcutta"),
+    ("gurugram", "gurgaon"),
+    ("kochi", "cochin"),
+    ("thiruvananthapuram", "trivandrum"),
+    ("puducherry", "pondicherry"),
+)
+
+
+def city_aliases(location: str) -> tuple[str, ...]:
+    """Recognize explicit city aliases without fuzzy-matching unrelated destinations."""
+    city = " ".join(location.split(",")[0].casefold().split())
+    return next((aliases for aliases in CITY_ALIASES if city in aliases), (city,))
+
+
+def location_text(value: str) -> str:
+    """Match city words equally in labels, hyphenated URLs and underscored URLs."""
+    return " " + re.sub(r"[\W_]+", " ", unquote(value).casefold()).strip() + " "
+
+
 def useful_page(page: dict, mode: str, locations: list[str]) -> bool:
     """Require service and location evidence; discard articles and stale dated URLs."""
     url = public_url(page["url"])
@@ -70,9 +95,10 @@ def useful_page(page: dict, mode: str, locations: list[str]) -> bool:
            ("bing.com", "google.com", "duckduckgo.com", "youtube.com", "facebook.com", "instagram.com", "tripadvisor.com")):
         return False
     address = unquote(url).lower()
-    primary = page["title"].lower() + " " + address
+    parts = urlsplit(url)
+    primary = page["title"].lower() + " " + unquote(parts.path + " " + parts.query).lower()
     text = primary + " " + page["snippet"].lower()
-    if re.search(r"\b(blog|blogs|article|articles|news|guide|guides|itinerary|itineraries)\b", primary):
+    if re.search(r"\b(blog|blogs|article|articles|news|guide|guides|itinerary|itineraries)\b", primary + " " + host):
         return False
     for year, month, day in re.findall(r"(?<!\d)(20\d{2})[-/](\d{2})[-/](\d{2})(?!\d)", address):
         try:
@@ -86,13 +112,16 @@ def useful_page(page: dict, mode: str, locations: list[str]) -> bool:
     classified = any(re.search(terms, primary) for terms in MODE_TERMS.values())
     if not re.search(MODE_TERMS[mode], primary if classified else text):
         return False
-    cities = [location.split(",")[0].strip().lower() for location in locations]
+    cities = [city_aliases(location) for location in locations]
+    route_text = location_text(address)
     # Explicit reverse-route URLs are not pages for the requested direction.
-    positions = [address.find(city.replace(" ", "-")) for city in cities]
+    positions = [min((route_text.find(" " + alias + " ") for alias in aliases
+                      if " " + alias + " " in route_text), default=-1) for aliases in cities]
     if len(cities) > 1 and len(set(cities)) == len(cities) and all(i >= 0 for i in positions) and positions != sorted(positions):
         return False
-    return all(re.search(r"(?<!\w)" + re.escape(location.split(",")[0].strip().lower()) + r"(?!\w)", text)
-               for location in locations)
+    evidence = location_text(text)
+    return all(any(" " + alias + " " in evidence for alias in aliases) for aliases in cities)
+
 
 
 def find_pages(query: str, mode: str | None = None, locations: list[str] = ()) -> list[dict]:
@@ -144,7 +173,7 @@ async def find_booking_links(request, kind: str) -> BookingLinks:
         modes = request.modes
     else:
         locations, modes = [request.destination], ["hotel"]
-    route = " to ".join(location.split(",")[0].strip() for location in locations)
+    route = " to ".join(city_aliases(location)[0] for location in locations)
     batches = await asyncio.gather(*(mode_pages(f"{route} {QUERY_TERMS[mode]}", mode, locations) for mode in modes))
     pages = [{**page, "mode": mode} for mode, (batch, _) in zip(modes, batches) for page in batch
              if useful_page(page, mode, locations)]

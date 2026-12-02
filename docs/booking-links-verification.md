@@ -49,3 +49,9 @@ These checks demonstrate usable booking-page discovery, not live inventory integ
 - `src/virasatguide_backend/travel/README.md`: folder flow documentation.
 - `docs/travel-api.md`: exact unchanged contracts, selection behavior and provider-access requirements.
 - `docs/booking-links-verification.md`: automated and production evidence, limitations and remaining blocker.
+
+## Follow-up: Banglore to Mysore
+
+The reported route exposed an exact-spelling filter: a request for Banglore could reject pages using Bangalore or Bengaluru; Mysore could reject Mysuru pages. Explicit city aliases now normalize the search query and match provider evidence while preserving the original request. Word boundaries still exclude similarly named cities; direction and mode checks remain enforced. Mode detection no longer classifies services from the provider hostname.
+
+Full regression suite after this fix: **277 passed, 2 skipped** (the same opt-in integration checks described above). Booking-link tests: **39 passed**. Production route checks will be recorded after deployment.

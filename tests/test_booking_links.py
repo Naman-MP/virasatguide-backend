@@ -191,3 +191,40 @@ def test_both_search_engines_unavailable(monkeypatch):
             raise DDGSException("down")
     monkeypatch.setattr(booking_links, "DDGS", Search)
     assert booking_links.find_pages("Delhi Jaipur car", "car", ["Delhi", "Jaipur"]) == []
+
+
+@pytest.mark.parametrize("origin,destination,title,url", [
+    ("Banglore", "Mysore", "Bengaluru to Mysuru cab booking", "https://cabs.example/bangalore-mysore-car"),
+    ("Bengaluru, Karnataka, India", "Mysuru, Karnataka, India", "Bangalore to Mysore taxi booking", "https://cabs.example/bangalore-mysore-cabs"),
+    ("BANGLORE", "MYSURU", "Car booking", "https://cabs.example/bangalore_mysore_car"),
+])
+def test_city_aliases_accept_real_provider_spellings(origin, destination, title, url):
+    """The reported Banglore–Mysore route accepts the city's official and older spellings."""
+    candidate = {"url": url, "title": title, "snippet": "Car rental"}
+    assert booking_links.useful_page(candidate, "car", [origin, destination])
+
+
+@pytest.mark.parametrize("url,title", [
+    ("https://cabs.example/mysore-bangalore-car", "Mysuru to Bengaluru cab"),
+    ("https://cabs.example/bangalore-mangalore-car", "Bengaluru to Mangaluru cab"),
+    ("https://cabs.example/bangalore-mysore-flight", "Bengaluru to Mysuru flight"),
+])
+def test_alias_matching_still_rejects_wrong_routes_and_modes(url, title):
+    """Aliases do not permit reverse trips, similarly named cities or the wrong service."""
+    assert not booking_links.useful_page({"url": url, "title": title, "snippet": ""}, "car", ["Banglore", "Mysore"])
+
+
+def test_misspelled_route_uses_canonical_search_query(client, monkeypatch):
+    """Normalize only known city aliases in the query and preserve the original input contract."""
+    calls = []
+    candidate = {"url": "https://cabs.example/bangalore-mysore-car", "title": "Bengaluru to Mysuru cab booking", "snippet": ""}
+    def search(query, mode, locations):
+        """Capture the query and return the provider's alternative spelling."""
+        calls.append(query)
+        return [candidate]
+    monkeypatch.setattr(booking_links, "find_pages", search)
+    monkeypatch.setattr(booking_links, "generate_json", AsyncMock(return_value=booking_links.LinkSelection(indexes=[0])))
+    body = {**JOURNEY, "origin": {"label": "banglore"}, "destination": {"label": "mysore"}, "modes": ["car"]}
+    response = client.post("/api/v1/travel/transport/booking-links", json=body)
+    assert response.status_code == 200 and response.json() == {"urls": [candidate["url"]]}
+    assert calls == ["bangalore to mysore car rental taxi booking"]
