@@ -25,3 +25,7 @@ See the root `docs/travel-api.md` and `docs/openapi.json` for exact frontend int
 | Reopen or download | [router.py](router.py) reads the owner's saved plan. [pdf.py](pdf.py) renders that same record for PDF export. |
 
 Reuse a tour question's request ID after a retryable conflict. The same saved question returns its existing answer while retained. A different question submitted with a retained ID returns 409. See the [travel API guide](../../../docs/travel-api.md) for exact payloads and error cases.
+
+## Public booking-page discovery
+
+`booking_links.py` searches individual requested services, filters route/service evidence and unsafe, editorial, stale or reverse-route pages, and returns at most five deduplicated provider URLs. DuckDuckGo falls back to Bing; optional AI ranking falls back to deterministic selection. Independent mode failures preserve other results. This does not supply inventory or prices and does not enable inventory capability flags. See `docs/travel-api.md` and `docs/booking-links-verification.md` in the repository root.

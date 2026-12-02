@@ -353,4 +353,20 @@ Signed-in users can call `POST /api/v1/travel/transport/booking-links` using the
 {"urls": ["https://example.com/booking"]}
 ```
 
-The URL above illustrates the response shape. The backend searches public pages using DuckDuckGo with a Bing fallback, asks Qwen to select relevant results, and returns only safe HTTPS URLs that actually appeared in the search results. The frontend should label these **Check on provider**. The provider page may require users to re-enter dates or travelers. Search does not establish current availability, an actual price, or a booking. An empty selection returns an empty list. Search failure returns 503, search timeout returns 504, and an invalid model selection returns 502. These routes do not change the confirmed-inventory search capability flags or create selectable offers.
+The URL above illustrates the response shape. The backend searches each requested transport mode separately with service-specific terms, using DuckDuckGo and then Bing when the first engine fails or has no relevant results. A car-only request stays car-only. All-mode requests balance results across modes before adding extra providers, up to five URLs in total. Providers are deduplicated by domain.
+
+Only search-returned HTTPS pages with matching service and city evidence are eligible. Article/blog paths, stale dated URLs, explicit reverse routes, search-engine advertising redirects, and unrelated pages are excluded. These are relevance filters, not proof of provider authorization or inventory. Searches can still be incomplete, and ambiguous city names or multi-stop routes may return no matching pages. No journey availability is implied by a link.
+
+Qwen optionally ranks the filtered pages. If it times out, is unavailable, returns invalid indexes, or selects nothing, deterministic selection uses the same filtered pages. Each mode's search has a 20-second deadline; optional AI ranking has an eight-second deadline. Successful modes survive another mode's failure. If no useful pages survive, return 503; if at least one mode hits the search deadline and none succeed, return 504. The response body remains exactly `{"urls": [...]}` and cannot describe individual missing modes; an all-mode response is best-effort coverage, not a completeness guarantee.
+
+The frontend should label these **Check on provider**. Users may need to re-enter dates, route, travelers, and rooms. Search establishes neither current availability nor a fare, and these endpoints do not create selectable offers.
+
+### Inventory readiness and unchanged capability contract
+
+The existing four capability fields remain unchanged: `transport_search`, `hotel_search`, `extended_planning`, and `profile_onboarding`. No per-mode field has been added. The two inventory flags remain false without ready, authenticated inventory adapters. Other flags continue to reflect their existing database/model probes.
+
+No authorized travel-inventory account or provider credentials have been supplied, so no real adapter has been registered. Car, train, flight, bus, and all hotel markets remain **booking links only**; no live quotes or fuel/toll estimates are supplied. Confirmed `/transport/search` and `/hotels/search` continue to return explicit `unavailable` responses without fictional prices or URLs. Their request/response schemas, ownership, offer expiry, and selected-offer validation remain intact.
+
+To enable real inventory, the owner must provide the approved provider name, licensed modes/markets, API documentation, and account access; configure its credentials privately on the backend. No new provider environment variable is required for this booking-link update. An adapter must be implemented and tested against that provider's authenticated inventory before registration. Partial-mode inventory will require a separately agreed, backward-compatible coverage field before enabling the aggregate transport capability. The frontend needs no provider API keys.
+
+See [booking-link verification](booking-links-verification.md) for tests and deployment results.

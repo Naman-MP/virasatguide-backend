@@ -33,8 +33,8 @@ def client():
 ])
 def test_urls_are_only_selected_search_results(client, monkeypatch, path, body):
     """Model-selected indexes resolve to the original results without prices or generated URLs."""
-    pages = [{"url": "https://example.org/travel", "title": "Travel", "snippet": "Booking"}]
-    monkeypatch.setattr(booking_links, "find_pages", lambda _: pages)
+    pages = [{"url": "https://example.org/travel", "title": "Train hotels Delhi Jaipur booking", "snippet": "Booking"}]
+    monkeypatch.setattr(booking_links, "find_pages", lambda *args: pages)
     generate = AsyncMock(return_value=booking_links.LinkSelection(indexes=[0, 0]))
     monkeypatch.setattr(booking_links, "generate_json", generate)
     response = client.post(path, json=body)
@@ -44,13 +44,13 @@ def test_urls_are_only_selected_search_results(client, monkeypatch, path, body):
     assert generate.await_args.args[2]["pages"][0]["url"] == pages[0]["url"]
 
 
-def test_rejects_invalid_model_index_and_search_failure(client, monkeypatch):
-    """Bad model indexes and missing search results never produce invented links."""
-    monkeypatch.setattr(booking_links, "find_pages", lambda _: [{"url": "https://example.org", "title": "", "snippet": ""}])
-    monkeypatch.setattr(booking_links, "generate_json", AsyncMock(return_value=booking_links.LinkSelection(indexes=[1])))
+def test_invalid_model_selection_falls_back_and_empty_search_fails(client, monkeypatch):
+    """Invalid ranking uses validated search results; no results never produces invented links."""
+    monkeypatch.setattr(booking_links, "find_pages", lambda *args: [page("train")])
+    monkeypatch.setattr(booking_links, "generate_json", AsyncMock(return_value=booking_links.LinkSelection(indexes=[99])))
     path = "/api/v1/travel/transport/booking-links"
-    assert client.post(path, json=JOURNEY).status_code == 502
-    monkeypatch.setattr(booking_links, "find_pages", lambda _: [])
+    assert client.post(path, json=JOURNEY).json() == {"urls": [page("train")["url"]]}
+    monkeypatch.setattr(booking_links, "find_pages", lambda *args: [])
     assert client.post(path, json=JOURNEY).status_code == 503
 
 
@@ -88,3 +88,106 @@ def test_bing_fallback_filters_results(monkeypatch):
 
     monkeypatch.setattr(booking_links, "DDGS", Search)
     assert [p["url"] for p in booking_links.find_pages("test")] == ["https://example.org/book"]
+
+
+def page(mode, host=None):
+    """Create a search fixture whose service and both cities are explicit."""
+    return {"url": f"https://{host or mode + '.example'}/delhi-jaipur-{mode}",
+            "title": f"Delhi to Jaipur {mode} booking", "snippet": "Check on provider"}
+
+
+@pytest.mark.parametrize("mode", ["car", "train", "flight", "bus"])
+def test_single_mode_keeps_requested_service(client, monkeypatch, mode):
+    """Every mode has its own query; even model selection cannot select another service."""
+    calls = []
+    def search(query, selected, locations):
+        calls.append((query, selected, locations))
+        return [page(mode), page("flight" if mode != "flight" else "train")]
+    monkeypatch.setattr(booking_links, "find_pages", search)
+    monkeypatch.setattr(booking_links, "generate_json", AsyncMock(return_value=booking_links.LinkSelection(indexes=[0])))
+    response = client.post("/api/v1/travel/transport/booking-links", json={**JOURNEY, "modes": [mode]})
+    assert response.json() == {"urls": [page(mode)["url"]]}
+    assert len(calls) == 1 and calls[0][1] == mode
+    assert booking_links.QUERY_TERMS[mode] in calls[0][0]
+
+
+def test_all_modes_balanced_with_provider_deduplication(client, monkeypatch):
+    """Return one provider per mode before extra results, even if AI ranks only trains."""
+    modes = ["car", "train", "flight", "bus"]
+    monkeypatch.setattr(booking_links, "find_pages", lambda query, mode, locations: [
+        page(mode), page(mode, "www." + mode + ".example"), page(mode, mode + "2.example")])
+    monkeypatch.setattr(booking_links, "generate_json", AsyncMock(return_value=booking_links.LinkSelection(indexes=[3, 4, 5])))
+    response = client.post("/api/v1/travel/transport/booking-links", json={**JOURNEY, "modes": modes})
+    urls = response.json()["urls"]
+    assert len(urls) == 5
+    assert all(any(f"jaipur-{mode}" in url for url in urls) for mode in modes)
+    assert len({booking_links.provider_host(url) for url in urls}) == 5
+
+
+@pytest.mark.parametrize("failure", [503, 502, 504])
+def test_ai_unavailable_uses_search_results(client, monkeypatch, failure):
+    """Provider errors do not discard useful validated public pages."""
+    from fastapi import HTTPException
+    monkeypatch.setattr(booking_links, "find_pages", lambda *args: [page("car")])
+    monkeypatch.setattr(booking_links, "generate_json", AsyncMock(side_effect=HTTPException(failure, "Unavailable")))
+    assert client.post("/api/v1/travel/transport/booking-links", json={**JOURNEY, "modes": ["car"]}).json() == {"urls": [page("car")["url"]]}
+
+
+@pytest.mark.parametrize("url,title", [
+    ("https://www.bing.com/aclick?route=delhi-jaipur-car", "Delhi Jaipur car booking"),
+    ("https://cars.example/jaipur-delhi-car", "Jaipur Delhi car booking"),
+    ("https://cars.example/blog/delhi-jaipur-car", "Delhi Jaipur car booking"),
+    ("https://cars.example/delhi-jaipur-car?date=2025-12-10", "Delhi Jaipur car booking"),
+    ("https://cars.example/2025/delhi-jaipur-car", "Delhi Jaipur car booking"),
+    ("https://cars.example/delhi-mumbai-car", "Delhi Mumbai car booking"),
+    ("https://flight.example/delhi-jaipur-flight", "Delhi Jaipur flights"),
+])
+def test_rejects_editorial_stale_unrelated_and_wrong_mode(url, title):
+    """A car snippet cannot turn an article, expired route, or flight page into a valid car result."""
+    assert not booking_links.useful_page({"url": url, "title": title, "snippet": "car rental"}, "car", ["Delhi", "Jaipur"])
+
+
+def test_filtered_duckduckgo_results_trigger_bing(monkeypatch):
+    """Fallback also runs when the first engine returns irrelevant pages rather than an error."""
+    calls = []
+    class Search:
+        def __init__(self, **kwargs):
+            """Ignore network options in this fixture."""
+        def text(self, query, **kwargs):
+            """Return an irrelevant first engine and a useful second engine."""
+            calls.append(kwargs["backend"])
+            result = page("flight" if len(calls) == 1 else "car")
+            return [{"href": result["url"], "title": result["title"], "body": result["snippet"]}]
+    monkeypatch.setattr(booking_links, "DDGS", Search)
+    assert booking_links.find_pages("route", "car", ["Delhi", "Jaipur"]) == [page("car")]
+    assert calls == ["duckduckgo", "bing"]
+
+
+def test_partial_mode_failure_keeps_other_results(client, monkeypatch):
+    """One timed-out mode must not erase successful mode searches."""
+    monkeypatch.setattr(booking_links, "mode_pages", AsyncMock(side_effect=[([], True), ([page("train")], False)]))
+    monkeypatch.setattr(booking_links, "generate_json", AsyncMock(return_value=booking_links.LinkSelection()))
+    response = client.post("/api/v1/travel/transport/booking-links", json={**JOURNEY, "modes": ["car", "train"]})
+    assert response.json() == {"urls": [page("train")["url"]]}
+
+
+def test_search_timeout_and_failure(client, monkeypatch):
+    """All failed searches produce temporary errors without invoking AI."""
+    monkeypatch.setattr(booking_links, "mode_pages", AsyncMock(return_value=([], True)))
+    generate = AsyncMock()
+    monkeypatch.setattr(booking_links, "generate_json", generate)
+    assert client.post("/api/v1/travel/transport/booking-links", json=JOURNEY).status_code == 504
+    generate.assert_not_awaited()
+
+
+def test_both_search_engines_unavailable(monkeypatch):
+    """Engine failures safely produce no candidate pages."""
+    from ddgs.exceptions import DDGSException
+    class Search:
+        def __init__(self, **kwargs):
+            """Accept normal search options."""
+        def text(self, *args, **kwargs):
+            """Simulate an unavailable search engine."""
+            raise DDGSException("down")
+    monkeypatch.setattr(booking_links, "DDGS", Search)
+    assert booking_links.find_pages("Delhi Jaipur car", "car", ["Delhi", "Jaipur"]) == []
